@@ -2,63 +2,69 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreTaskRequest;
+use App\Http\Requests\UpdateTaskRequest;
+use App\Models\Task;
+use App\Services\TaskService;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 
 class TaskController extends Controller
 {
-    /**
-     * Display a listing of the resource.
-     */
-    public function index()
+    protected TaskService $service;
+
+    public function __construct(TaskService $service)
     {
-        //
+        $this->service = $service;
+        $this->middleware('auth');
     }
 
-    /**
-     * Show the form for creating a new resource.
-     */
-    public function create()
+    public function index(Request $request)
     {
-        //
+        // Supports filtering by list_id, search, completed status
+        $query = $request->validate([
+            'list_id' => 'nullable|exists:lists,id',
+            'search' => 'nullable|string|max:255',
+            'completed' => 'nullable|boolean',
+        ]);
+        $tasks = $this->service->getPaginatedTasks($query, auth()->id());
+        return Inertia::render('Tasks/Index', [
+            'tasks' => $tasks->items(), // For DataTable
+            'meta' => $tasks->toArray(), // Pagination meta
+            'filters' => $query,
+        ]);
     }
 
-    /**
-     * Store a newly created resource in storage.
-     */
-    public function store(Request $request)
+    public function store(StoreTaskRequest $request)
     {
-        //
+        $task = $this->service->createTask($request->validated(), auth()->id());
+        return redirect()->back()->with('success', 'Task created!');
     }
 
-    /**
-     * Display the specified resource.
-     */
-    public function show(string $id)
+    public function update(UpdateTaskRequest $request, Task $task)
     {
-        //
+        if ($task->list->user_id !== auth()->id()) {
+            abort(403);
+        }
+        $this->service->updateTask($task, $request->validated());
+        return redirect()->back()->with('success', 'Task updated!');
     }
 
-    /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id)
+    public function destroy(Task $task)
     {
-        //
+        if ($task->list->user_id !== auth()->id()) {
+            abort(403);
+        }
+        $this->service->deleteTask($task);
+        return redirect()->back()->with('success', 'Task deleted!');
     }
 
-    /**
-     * Update the specified resource in storage.
-     */
-    public function update(Request $request, string $id)
+    public function toggleComplete(Task $task)
     {
-        //
-    }
-
-    /**
-     * Remove the specified resource from storage.
-     */
-    public function destroy(string $id)
-    {
-        //
+        if ($task->list->user_id !== auth()->id()) {
+            abort(403);
+        }
+        $task->update(['is_completed' => !$task->is_completed]);
+        return response()->json(['success' => true, 'completed' => $task->fresh()->is_completed]);
     }
 }
